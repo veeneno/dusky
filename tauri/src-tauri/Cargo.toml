@@ -45,6 +45,9 @@ livekit = { version = "0.10", default-features = false, features = ["native", "n
 # atalhos globais no Wayland: portal org.freedesktop.portal.GlobalShortcuts (shortcuts.rs)
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts"] }
 jpeg-encoder = { version = "0.7", features = ["simd"] }
+# sobreposição no Wayland (overlay.rs): a libgtk-layer-shell é carregada na hora, se existir — sem
+# ela o app abre normal (não vira dependência obrigatória do .deb/AppImage)
+libloading = "0.8"
 
 # Windows: listar telas/janelas (com miniatura)
 [target.'cfg(windows)'.dependencies]

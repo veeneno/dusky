@@ -349,3 +349,21 @@ html[data-translucent] .perf-mode { background: var(--bg-input); }
 .perf-mode ul { margin: 2px 0 0; padding-left: 18px; color: var(--text-muted); font-size: 0.8125rem; line-height: 1.5; }
 .perf-mode li b { color: var(--text-normal); font-weight: 600; }
 .perf-mode li.perf-mode-tech, .perf-mode li.perf-mode-tech b { color: var(--text-faint); font-weight: 400; }
+
+/* ---- sobreposição (36-overlay.js): escolher o canto numa "telinha" 3x3 ---- */
+.overlay-pos-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+  width: 210px; aspect-ratio: 16 / 9; padding: 8px;
+  border-radius: var(--radius-md); background: var(--bg-input); border: 1px solid var(--border);
+}
+.overlay-pos-btn {
+  display: grid; place-items: center; padding: 0; cursor: pointer;
+  border-radius: var(--radius-sm); background: transparent; border: 1px dashed var(--border);
+  transition: border-color .15s var(--ease), background .15s var(--ease);
+}
+.overlay-pos-btn span { width: 14px; height: 8px; border-radius: 2px; background: var(--text-faint); }
+.overlay-pos-btn:hover { border-color: var(--border-strong); }
+.overlay-pos-btn.active { border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.overlay-pos-btn.active span { background: var(--accent); }
+.overlay-pos-gap { display: block; }
+.overlay-warn { color: var(--danger); }

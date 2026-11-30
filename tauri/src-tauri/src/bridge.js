@@ -54,6 +54,18 @@
     return;
   }
 
+  // sobreposição (src/overlay.rs): o estado vem do site, passando pelo Rust
+  if (isLocal && location.pathname.endsWith('/overlay.html')) {
+    window.overlayApi = {
+      ready: () => invoke('overlay_ready'),
+      // tamanho do conteúdo (px CSS): a janela acompanha, no canto escolhido
+      resize: (width, height) => { fire('overlay_resize', { width: Number(width) || 1, height: Number(height) || 1 }); },
+      onState: (cb) => on('overlay:state', cb),
+      onFocus: (cb) => on('overlay:focus', cb),
+    };
+    return;
+  }
+
   if (isLocal) {
     window.duskyShell = {
       appInfo: window.__DUSKY_APP_INFO__ || null,
@@ -163,6 +175,15 @@
     shortcuts: {
       configure: (list) => invoke('shortcuts_configure', { list: Array.isArray(list) ? list : [] }),
       onShortcut: (cb) => on('shortcut', cb),
+    },
+
+    // sobreposição igual à do Discord (src/overlay.rs, 36-overlay.js no site)
+    overlay: {
+      // { config, channel, users: [{ id, name, avatar, color, speaking, muted, deafened, isSelf }],
+      //   avatars: { chave: 'data:image/…' } (só os novos), preview, hidden }
+      update: (update) => invoke('overlay_update', { update: update || {} }),
+      // -> { mode: windows | x11 | wayland-layer | wayland, note, monitors: [{ index, name, width, height, primary }] }
+      status: () => invoke('overlay_status'),
     },
 
     screencast: {

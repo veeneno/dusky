@@ -233,6 +233,7 @@ function toggleElementFullscreen(el) {
 
 function renderCallParticipants() {
   syncWorldView(); // call-mundo: mostra o mundinho 3D no lugar da grade (27-world.js)
+  if (typeof overlayNotify === 'function') overlayNotify(); // entrou/saiu/mutou: sobreposição (36-overlay.js)
   callParticipants.innerHTML = '';
   if (!voiceChannel || !currentUser) {
     callParticipants.classList.remove('has-spotlight');
@@ -766,6 +767,7 @@ function setParticipantSpeaking(userId, speaking) {
   if (el) el.classList.toggle('is-speaking', on);
   channelGroups.querySelectorAll(`.channel-voice-preview-row[data-user-id="${userId}"]`).forEach((row) => row.classList.toggle('is-speaking', on));
   if (currentUser && userId === currentUser.id) profileBar.classList.toggle('is-speaking', on);
+  if (typeof overlayNotify === 'function') overlayNotify(); // sobreposição do app (36-overlay.js)
 }
 
 // A mesma transição do gate atualiza a borda local e é enviada aos demais participantes.

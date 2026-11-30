@@ -18,6 +18,7 @@ const SHORTCUT_DEFAULTS = {
   mutar: 'Ctrl+Shift+KeyM',
   ensurdecer: 'Ctrl+Shift+KeyD',
   falar: '',            // tecla de apertar pra falar (vazia = sem)
+  sobreposicao: '',     // mostrar/esconder a sobreposição do app (36-overlay.js), vazia = sem
   pttMode: false,       // modo de voz: false = detecção de voz, true = apertar para falar
   global: true,         // app: mutar/ensurdecer funcionam com o dusky em segundo plano
 };
@@ -101,6 +102,7 @@ function shortcutDuplicate(origin, id, down) {
 function handleShortcutAction(id, down, origin) {
   if (shortcutDuplicate(origin, id, down)) return;
   if (id === 'falar') { setPushToTalk(down, origin); return; }
+  if (id === 'sobreposicao') { if (down) overlayToggleHidden(); return; } // vale fora da call também
   if (!down) return; // mutar/ensurdecer agem ao apertar
   if (!voiceChannel) return; // fora da call não tem o que mutar
   if (id === 'mutar') {
@@ -188,6 +190,7 @@ document.addEventListener('keydown', (e) => {
   if (!combo) return;
   if (combo === shortcutPrefs.mutar) { e.preventDefault(); handleShortcutAction('mutar', true, 'page'); return; }
   if (combo === shortcutPrefs.ensurdecer) { e.preventDefault(); handleShortcutAction('ensurdecer', true, 'page'); return; }
+  if (shortcutPrefs.sobreposicao && combo === shortcutPrefs.sobreposicao) { e.preventDefault(); handleShortcutAction('sobreposicao', true, 'page'); return; }
   if (combo === 'Alt+ArrowUp' || combo === 'Alt+ArrowDown') {
     e.preventDefault();
     moveTextChannel(combo === 'Alt+ArrowUp' ? -1 : 1);
@@ -229,6 +232,8 @@ async function configureGlobalShortcuts() {
     if (shortcutPrefs.mutar) list.push({ id: 'mutar', accel: shortcutPrefs.mutar, description: 'mutar/desmutar o microfone no dusky' });
     if (shortcutPrefs.ensurdecer) list.push({ id: 'ensurdecer', accel: shortcutPrefs.ensurdecer, description: 'ensurdecer/desensurdecer no dusky' });
   }
+  // a sobreposição só existe pra aparecer no jogo: a tecla dela é sempre global
+  if (shortcutPrefs.sobreposicao) list.push({ id: 'sobreposicao', accel: shortcutPrefs.sobreposicao, description: 'mostrar/esconder a sobreposição do dusky' });
   // apertar pra falar no app é sempre global (senão não funcionaria no jogo)
   if (shortcutPrefs.pttMode && shortcutPrefs.falar) list.push({ id: 'falar', accel: shortcutPrefs.falar, description: 'segure pra falar no dusky' });
   try {
@@ -263,6 +268,8 @@ function renderShortcutSettings() {
   const glob = document.getElementById('globalShortcutsToggle');
   const globRow = document.getElementById('globalShortcutsRow');
   if (globRow) globRow.hidden = !desktopShortcutsApi();
+  const ovlRow = document.getElementById('overlayShortcutRow'); // só no app com sobreposição (36-overlay.js)
+  if (ovlRow) ovlRow.hidden = !(typeof overlayApi === 'function' && overlayApi());
   if (glob) glob.checked = !!shortcutPrefs.global;
 
   const statusEl = document.getElementById('shortcutStatus');
@@ -272,7 +279,7 @@ function renderShortcutSettings() {
     lines.push('no navegador os atalhos só funcionam com o dusky aberto na frente. No app pro computador eles funcionam até no jogo.');
   } else if (globalShortcutStatus) {
     const st = globalShortcutStatus;
-    const names = { mutar: 'mutar', ensurdecer: 'ensurdecer', falar: 'falar' };
+    const names = { mutar: 'mutar', ensurdecer: 'ensurdecer', falar: 'falar', sobreposicao: 'sobreposição' };
     if (st.active && st.active.length) lines.push(`funcionando em segundo plano: ${st.active.map((id) => names[id] || id).join(', ')}.`);
     for (const [id, trig] of st.bound || []) if (trig) lines.push(`${names[id] || id}: o sistema ligou em ${trig}.`);
     for (const err of st.errors || []) lines.push(`⚠ ${err}`);
@@ -315,7 +322,7 @@ document.addEventListener('keydown', (e) => {
   }
   const combo = comboFromEvent(e);
   if (!combo) return; // só modificador até agora — espera a tecla
-  const clash = ['mutar', 'ensurdecer', 'falar'].find((other) => other !== id && shortcutPrefs[other] === combo);
+  const clash = ['mutar', 'ensurdecer', 'falar', 'sobreposicao'].find((other) => other !== id && shortcutPrefs[other] === combo);
   if (clash) {
     toast(`essa tecla já é a de ${clash}`, 'error');
     return;

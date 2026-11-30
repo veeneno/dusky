@@ -12,6 +12,7 @@ mod deps;
 mod desktop;
 mod downloads;
 mod drops;
+mod overlay;
 mod perf;
 mod picker;
 mod presence;

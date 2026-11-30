@@ -345,6 +345,7 @@ function switchSettingsTab(tabName) {
   }
   if (tabName === 'app') renderSettingsAppCard();
   if (tabName === 'bloqueados') renderBlockedSettings(); // 34-blocks.js
+  if (tabName === 'sobreposicao' && typeof renderOverlaySettings === 'function') renderOverlaySettings(); // 36-overlay.js
   if (tabName === 'acessibilidade' && typeof renderFxMotionOptions === 'function') renderFxMotionOptions();
   if (hasPerf) { if (tabName === 'desempenho') startPerfPanel(); else stopPerfPanel(); }
   if (!settingsModalBackdrop.hidden) {

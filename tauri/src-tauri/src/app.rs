@@ -312,6 +312,8 @@ fn grant_site(app: &AppHandle, origin: &str) {
         "allow-call-log",
         "allow-call-screen-fallback",
         "allow-shortcuts-configure",
+        "allow-overlay-update",
+        "allow-overlay-status",
         // window.Notification da página (o plugin de notificação troca pela notificação do sistema)
         "notification:default",
     ] {
@@ -534,6 +536,7 @@ pub fn site_lost(app: &AppHandle, why: &str) {
     st.call.leave();
     st.screencast.stop();
     st.audio.stop();
+    crate::overlay::site_gone(app);
     spawn_connect(app.clone(), "lost");
 }
 
@@ -752,7 +755,7 @@ pub fn run() {
             tauri_plugin_window_state::Builder::default()
                 // não guarda "escondida": senão, saindo com a janela na bandeja, ela voltaria invisível
                 .with_state_flags(tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::VISIBLE)
-                .with_denylist(&[picker::LABEL])
+                .with_denylist(&[picker::LABEL, crate::overlay::LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_notification::init())
@@ -796,6 +799,7 @@ pub fn run() {
             app.manage(crate::tray_watch::Watch::default());
             app.manage(updater::Updates::default());
             app.manage(presence::Presence::default());
+            app.manage(crate::overlay::Overlay::default());
             let handle = app.handle().clone();
             init_local_base(&handle);
             app.state::<AppState>().audio.set_app(&handle);
@@ -846,7 +850,10 @@ pub fn run() {
                     // depois de um tempo na bandeja e fora de call, a página é descarregada
                     crate::tray_watch::schedule_unload(app);
                 }
+                // sobreposição: "esconder com o dusky em foco" (overlay.rs)
+                WindowEvent::Focused(focused) => crate::overlay::main_focus_changed(app, *focused),
                 WindowEvent::Destroyed => {
+                    crate::overlay::site_gone(app);
                     if crate::tray_watch::is_unloaded(app) {
                         return; // descarregada na bandeja: o app continua
                     }
@@ -899,6 +906,10 @@ pub fn run() {
             call::call_log,
             call::call_screen_fallback,
             shortcuts::shortcuts_configure,
+            crate::overlay::overlay_update,
+            crate::overlay::overlay_status,
+            crate::overlay::overlay_ready,
+            crate::overlay::overlay_resize,
             picker::picker_get_sources,
             picker::picker_choose,
             picker::picker_get_audio_apps,

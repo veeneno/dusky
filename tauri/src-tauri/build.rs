@@ -39,6 +39,11 @@ const COMMANDS: &[&str] = &[
     "call_log",
     "call_screen_fallback",
     "shortcuts_configure",
+    "overlay_update",
+    "overlay_status",
+    // sobreposição (ui/overlay.html)
+    "overlay_ready",
+    "overlay_resize",
     // tela de "conectando…"
     "shell_get_status",
     "shell_set_server",

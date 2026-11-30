@@ -1289,6 +1289,7 @@ dependencies = [
  "gtk",
  "image",
  "jpeg-encoder",
+ "libloading 0.8.9",
  "livekit",
  "reqwest 0.13.5",
  "rfd",

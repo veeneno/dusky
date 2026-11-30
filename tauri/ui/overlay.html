@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>dusky — sobreposição</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  Sobreposição (src/overlay.rs): janela transparente, por cima de tudo e sem clique.
+  O site (36-overlay.js) diz quem está na call e quem fala; o Rust repassa pra cá
+  (overlayApi.onState). Esta página só desenha e avisa o tamanho do conteúdo (overlayApi.resize),
+  pra janela ficar do tamanho certo no canto escolhido.
+-->
+<style>
+  :root {
+    --s: 1;            /* escala (configuração "tamanho") */
+    --bg-a: 0.7;       /* opacidade do fundo dos nomes */
+    --speak: #23a55a;  /* aro de quem está falando (o verde do Discord) */
+    --text: #f2f3f5;
+    --muted: #f23f43;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: transparent !important; overflow: hidden;
+    font: 600 calc(14px * var(--s))/1.2 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text); user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  /* o conteúdo mede o próprio tamanho (inline-flex): a janela acompanha */
+  #root {
+    /* max-content: mede o tamanho de verdade mesmo com a janela ainda menor que o conteúdo */
+    position: absolute; top: 0; left: 0; width: max-content;
+    display: flex; flex-direction: column; gap: calc(4px * var(--s));
+    padding: calc(4px * var(--s)); align-items: flex-start;
+    transition: opacity .15s ease;
+  }
+  #root.align-right { align-items: flex-end; }
+  #root.align-center { align-items: center; }
+  #root.is-hidden { display: none; }
+  .channel {
+    font-size: calc(12px * var(--s)); font-weight: 700; letter-spacing: .02em;
+    padding: calc(3px * var(--s)) calc(8px * var(--s)); border-radius: calc(6px * var(--s));
+    background: rgba(17, 18, 20, var(--bg-a)); color: #dbdee1;
+    white-space: nowrap; max-width: calc(260px * var(--s)); overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6);
+  }
+  .user {
+    display: flex; align-items: center; gap: calc(6px * var(--s));
+    transition: opacity .2s ease;
+  }
+  #root.align-right .user { flex-direction: row-reverse; }
+  .user.is-quiet { opacity: .78; }
+  .avatar {
+    position: relative; flex: none;
+    width: calc(32px * var(--s)); height: calc(32px * var(--s)); border-radius: 50%;
+    background: #5865f2; display: grid; place-items: center; overflow: hidden;
+    font-size: calc(12px * var(--s)); font-weight: 700; color: #fff;
+    box-shadow: 0 0 0 calc(2px * var(--s)) rgba(0,0,0,.35);
+    transition: box-shadow .12s ease;
+  }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .user.is-speaking .avatar { box-shadow: 0 0 0 calc(2.5px * var(--s)) var(--speak), 0 0 calc(6px * var(--s)) rgba(35,165,90,.55); }
+  .name {
+    display: flex; align-items: center; gap: calc(4px * var(--s));
+    padding: calc(4px * var(--s)) calc(8px * var(--s)); border-radius: calc(6px * var(--s));
+    background: rgba(17, 18, 20, var(--bg-a));
+    white-space: nowrap; max-width: calc(220px * var(--s));
+    text-shadow: 0 1px 2px rgba(0,0,0,.7);
+  }
+  .name span { overflow: hidden; text-overflow: ellipsis; }
+  .user.is-speaking .name { color: #fff; }
+  .name.is-hidden { display: none; }
+  .icon { flex: none; width: calc(14px * var(--s)); height: calc(14px * var(--s)); color: var(--muted); }
+  /* ícone de mudo/ensurdecido sem nome: em cima do avatar, no canto */
+  .avatar .badge {
+    position: absolute; right: -1px; bottom: -1px; width: calc(14px * var(--s)); height: calc(14px * var(--s));
+    border-radius: 50%; background: #111214; display: grid; place-items: center;
+  }
+  .avatar .badge svg { width: 70%; height: 70%; color: var(--muted); }
+  .preview {
+    font-size: calc(10px * var(--s)); font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+    color: #111214; background: #f0b232; border-radius: calc(4px * var(--s));
+    padding: calc(2px * var(--s)) calc(6px * var(--s));
+  }
+</style>
+</head>
+<body>
+<div id="root" class="is-hidden"></div>
+<script>
+(() => {
+  'use strict';
+  const api = window.overlayApi;
+  const root = document.getElementById('root');
+  if (!api) return;
+
+  const MIC_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
+  const DEAF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 2.7-6.4"/><path d="M8.6 3.6A9 9 0 0 1 21 12v7"/><path d="M21 14h-3a2 2 0 0 0-2 2"/></svg>';
+
+  let state = null;
+  const avatars = new Map(); // chave -> data:image/…
+  let mainFocused = false;
+
+  function initials(name) {
+    const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+    return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function render() {
+    root.textContent = '';
+    if (!state || !state.config) { hide(); return; }
+    const cfg = state.config;
+    document.documentElement.style.setProperty('--s', String((cfg.scale || 100) / 100));
+    document.documentElement.style.setProperty('--bg-a', String(Math.max(0, Math.min(100, cfg.opacity ?? 70)) / 100));
+    const pos = String(cfg.position || 'top-left');
+    root.classList.toggle('align-right', pos.endsWith('right'));
+    root.classList.toggle('align-center', pos.endsWith('center'));
+
+    if (mainFocused && cfg.hideWhenFocused && !state.preview) { hide(); return; }
+
+    let users = Array.isArray(state.users) ? state.users : [];
+    if (cfg.users === 'speaking') users = users.filter((u) => u.speaking);
+
+    if (state.preview) root.appendChild(el('div', 'preview', 'prévia da sobreposição'));
+    if (cfg.channelName && state.channel && (users.length || state.preview)) root.appendChild(el('div', 'channel', state.channel));
+
+    for (const u of users) {
+      const row = el('div', 'user' + (u.speaking ? ' is-speaking' : ' is-quiet'));
+      const av = el('div', 'avatar');
+      if (u.color) av.style.background = u.color;
+      const src = u.avatar ? avatars.get(u.avatar) : null;
+      if (src) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = src;
+        av.appendChild(img);
+      } else {
+        av.textContent = initials(u.name);
+      }
+      row.appendChild(av);
+
+      const showName = cfg.names === 'always' || (cfg.names === 'speaking' && u.speaking);
+      const icon = u.deafened ? DEAF : (u.muted ? MIC_OFF : '');
+      if (showName) {
+        const name = el('div', 'name');
+        name.appendChild(el('span', null, u.name || '?'));
+        if (icon) {
+          const i = el('span', 'icon');
+          i.innerHTML = icon;
+          name.appendChild(i);
+        }
+        row.appendChild(name);
+      } else if (icon) {
+        const b = el('span', 'badge');
+        b.innerHTML = icon;
+        av.appendChild(b);
+      }
+      root.appendChild(row);
+    }
+
+    if (!root.childElementCount) { hide(); return; }
+    root.classList.remove('is-hidden');
+    measure();
+  }
+
+  function hide() {
+    root.classList.add('is-hidden');
+    root.textContent = '';
+    report(1, 1);
+  }
+
+  let lastW = 0;
+  let lastH = 0;
+  function report(w, h) {
+    if (w === lastW && h === lastH) return;
+    lastW = w;
+    lastH = h;
+    api.resize(w, h);
+  }
+  function measure() {
+    if (root.classList.contains('is-hidden')) return;
+    const r = root.getBoundingClientRect();
+    report(Math.max(1, Math.ceil(r.width)), Math.max(1, Math.ceil(r.height)));
+  }
+  // imagens e fonte carregando depois mudam o tamanho
+  if (typeof ResizeObserver === 'function') new ResizeObserver(measure).observe(root);
+
+  function apply(next) {
+    if (!next) return;
+    if (next.avatars) for (const [k, v] of Object.entries(next.avatars)) avatars.set(k, v);
+    if (typeof next.mainFocused === 'boolean') mainFocused = next.mainFocused;
+    state = next;
+    render();
+  }
+
+  api.onState(apply);
+  api.onFocus((focused) => { mainFocused = !!focused; render(); });
+  api.ready().then(apply).catch(() => {});
+})();
+</script>
+</body>
+</html>

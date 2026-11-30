@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "Sobreposição (ui/overlay.html): pede o estado e diz o tamanho do conteúdo. Quem manda o que mostrar é o site (overlay_update, liberado em src/app.rs).",
+  "local": true,
+  "windows": ["overlay"],
+  "permissions": [
+    "allow-overlay-ready",
+    "allow-overlay-resize"
+  ]
+}
