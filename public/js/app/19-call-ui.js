@@ -539,6 +539,7 @@ function renderScreenShareArea() {
     if (t.kind === 'stopped') {
       const card = document.createElement('div');
       card.className = 'call-screenshare-stopped';
+      card.dataset.userId = String(t.userId);
       card.innerHTML = `<span class="call-screenshare-stopped-icon">${EYE_ICON}</span><span class="call-screenshare-stopped-text"></span>`;
       card.querySelector('.call-screenshare-stopped-text').textContent = `${t.label} está compartilhando a tela`;
       const watchBtn = document.createElement('button');
@@ -638,6 +639,8 @@ function renderScreenShareArea() {
   if (tiles.some((t) => t.kind !== 'stopped')) startScreenStatsLoop();
   else stopScreenStatsLoop();
   updateOwnPreviewPlayback();
+  // quem está assistindo cada tela (37-screen-viewers.js)
+  if (typeof screenShareAreaRendered === 'function') screenShareAreaRendered();
 }
 
 // ---------- prévia da MINHA tela só roda com o dusky em foco ----------

@@ -6,9 +6,15 @@
 //! janela (ui/overlay.html), põe no lugar escolhido e repassa o estado pra ela.
 //!
 //! Como fica por cima, em cada sistema:
-//!   - Windows: janela "topmost", sem foco e sem clique (WS_EX_NOACTIVATE + WS_EX_TRANSPARENT).
-//!     Aparece por cima de jogo em janela e em "tela cheia sem borda"; em tela cheia EXCLUSIVA o
-//!     jogo toma a tela inteira (o Discord injeta código no jogo pra isso — aqui não).
+//!   - Windows: janela de ferramenta "topmost", sem foco e sem clique (WS_EX_TOOLWINDOW +
+//!     WS_EX_NOACTIVATE + WS_EX_TRANSPARENT), sem injetar nada no jogo (igual ao overlay novo do
+//!     Discord, que também saiu de dentro do jogo por causa dos anti-cheats). Toda vez que outra
+//!     janela vem pra frente (o jogo abrindo, alt+tab) ela volta pro topo na hora (gancho
+//!     EVENT_SYSTEM_FOREGROUND), e a cada segundo confere de novo. Aparece por cima de jogo em
+//!     janela, "sem borda" e na tela cheia do Windows 10/11 (a "otimização de tela cheia", que é o
+//!     normal dos jogos DX11/DX12 — o Windows compõe a sobreposição por cima). Em tela cheia
+//!     EXCLUSIVA de verdade (DX9, jogos com a otimização desligada) a placa de vídeo manda o jogo
+//!     direto pra tela e nada de fora aparece: o dusky.log avisa quando isso acontece.
 //!   - Linux X11: janela "acima das outras" (_NET_WM_STATE_ABOVE), sem decoração e sem clique.
 //!   - Linux Wayland: o Wayland não deixa janela comum escolher posição nem ficar por cima. Aqui
 //!     ela vira uma camada do protocolo wlr-layer-shell (a mesma coisa que barras e avisos usam),
@@ -258,31 +264,37 @@ async fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 
     let gen = app.state::<Overlay>().gen.fetch_add(1, Ordering::SeqCst) + 1;
     #[cfg(windows)]
-    keep_on_top(app.clone(), gen);
+    {
+        if let Ok(hwnd) = win.hwnd() {
+            win32::set_window(hwnd.0 as isize);
+        }
+        win32::install_foreground_hook(app);
+        keep_on_top(app.clone(), gen);
+    }
     let _ = gen;
     Ok(win)
 }
 
-/// Windows: jogo que se põe "topmost" depois passaria por cima; de tempos em tempos a sobreposição
-/// volta pro topo (SetWindowPos HWND_TOPMOST, sem roubar o foco)
+/// Windows: jogo que se põe "topmost" depois passaria por cima. Além do gancho de "janela da
+/// frente mudou", a cada segundo a sobreposição volta pro topo (SetWindowPos HWND_TOPMOST, sem
+/// roubar o foco; não faz nada se ela já estiver lá)
 #[cfg(windows)]
 fn keep_on_top(app: AppHandle, gen: u64) {
     tauri::async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_secs(3)).await;
-            if app.state::<Overlay>().gen.load(Ordering::SeqCst) != gen {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if app.state::<Overlay>().gen.load(Ordering::SeqCst) != gen || app.get_webview_window(LABEL).is_none() {
                 return;
             }
-            let Some(win) = app.get_webview_window(LABEL) else { return };
-            if win.is_visible().unwrap_or(false) {
-                let _ = win.set_always_on_top(true);
-            }
+            win32::raise();
         }
     });
 }
 
 fn destroy(app: &AppHandle) {
     app.state::<Overlay>().gen.fetch_add(1, Ordering::SeqCst);
+    #[cfg(windows)]
+    win32::set_window(0);
     if let Some(win) = app.get_webview_window(LABEL) {
         let _ = win.destroy();
     }
@@ -303,6 +315,11 @@ fn show(app: &AppHandle, win: &WebviewWindow) {
     {
         let _ = app;
         let _ = win.set_ignore_cursor_events(true);
+    }
+    #[cfg(windows)]
+    {
+        win32::overlay_styles();
+        win32::raise();
     }
 }
 
@@ -706,5 +723,119 @@ mod linux {
                 gdk.input_shape_combine_region(&empty, 0, 0);
             }
         }
+    }
+}
+
+// ---------- Windows: estilos e "sempre no topo" de verdade ----------
+
+#[cfg(windows)]
+mod win32 {
+    use crate::server::log;
+    use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
+    use tauri::AppHandle;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, IsWindowVisible, SetWindowLongPtrW, SetWindowPos, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE,
+        HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE,
+        WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    };
+
+    /// a janela da sobreposição (0 = nenhuma)
+    static WINDOW: AtomicIsize = AtomicIsize::new(0);
+    static HOOKED: AtomicBool = AtomicBool::new(false);
+    /// último estado de "tela cheia exclusiva" avisado no log (-1 = nenhum ainda)
+    static LAST_EXCLUSIVE: AtomicI32 = AtomicI32::new(-1);
+
+    pub fn set_window(hwnd: isize) {
+        WINDOW.store(hwnd, Ordering::SeqCst);
+    }
+
+    fn window() -> Option<HWND> {
+        match WINDOW.load(Ordering::SeqCst) {
+            0 => None,
+            h => Some(h as HWND),
+        }
+    }
+
+    /// janela de ferramenta (fora do alt+tab e da barra de tarefas), que nunca é ativada e deixa o
+    /// clique passar. O Tauri já põe quase tudo; aqui garante o conjunto inteiro.
+    pub fn overlay_styles() {
+        let Some(hwnd) = window() else { return };
+        // SAFETY: hwnd é a janela da sobreposição, viva enquanto WINDOW != 0
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            let want = (ex & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            if want != ex {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want as isize);
+            }
+        }
+    }
+
+    /// volta pro topo da faixa "topmost", sem ativar nem mexer em tamanho/posição. Assíncrono: não
+    /// trava quem chama esperando a thread da janela.
+    pub fn raise() {
+        let Some(hwnd) = window() else { return };
+        // SAFETY: como acima
+        unsafe {
+            if IsWindowVisible(hwnd) == 0 {
+                return;
+            }
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS,
+            );
+        }
+    }
+
+    /// o jogo da frente está em tela cheia exclusiva? (aí nada de fora aparece) — só pro log
+    fn note_exclusive_fullscreen() {
+        let mut state = 0;
+        // SAFETY: só escreve no inteiro passado
+        let ok = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
+        if !ok || WINDOW.load(Ordering::SeqCst) == 0 {
+            return;
+        }
+        let exclusive = (state == QUNS_RUNNING_D3D_FULL_SCREEN) as i32;
+        if LAST_EXCLUSIVE.swap(exclusive, Ordering::SeqCst) != exclusive && exclusive == 1 {
+            log::warn("sobreposição: o jogo da frente está em tela cheia EXCLUSIVA — o Windows não mostra nada por cima nesse modo. No jogo, troque pra \"tela cheia sem borda\" (borderless) ou janela.");
+        }
+    }
+
+    unsafe extern "system" fn on_foreground(_hook: HWINEVENTHOOK, _event: u32, _hwnd: HWND, _obj: i32, _child: i32, _thread: u32, _time: u32) {
+        raise();
+        note_exclusive_fullscreen();
+    }
+
+    /// uma vez por execução, na thread principal (que tem o laço de mensagens que entrega o aviso)
+    pub fn install_foreground_hook(app: &AppHandle) {
+        if HOOKED.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let _ = app.run_on_main_thread(|| {
+            // SAFETY: callback "fora do processo" (WINEVENT_OUTOFCONTEXT) entregue nesta thread
+            let hook = unsafe {
+                SetWinEventHook(
+                    EVENT_SYSTEM_FOREGROUND,
+                    EVENT_SYSTEM_FOREGROUND,
+                    std::ptr::null_mut(),
+                    Some(on_foreground),
+                    0,
+                    0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                )
+            };
+            if hook.is_null() {
+                HOOKED.store(false, Ordering::SeqCst);
+                log::warn("sobreposição: não deu pra acompanhar a janela da frente (SetWinEventHook)");
+            }
+        });
     }
 }

@@ -30,7 +30,7 @@ hospedado e adiciona o que o navegador não faz. O site não precisa mudar nada:
 | Tela cheia: F11, e vídeo/tela em tela cheia ocupando a janela inteira | ✅ | ✅ |
 | Iniciar com o sistema (opcional, desligado por padrão; abre na bandeja) | ✅ autostart XDG | ✅ registro (Run) |
 | Página descarregada na bandeja fora de call (memória equilibrado/mínimo), com avisos de DM e menção | ✅ | ✅ |
-| Sobreposição por cima do jogo (quem está na call / falando), sem clique nem foco | ✅ X11; Wayland pelo layer-shell (precisa da libgtk-layer-shell; GNOME não tem o protocolo) | ✅ janela topmost (não em tela cheia exclusiva) |
+| Sobreposição por cima do jogo (quem está na call / falando), sem clique nem foco | ✅ X11; Wayland pelo layer-shell (precisa da libgtk-layer-shell; GNOME não tem o protocolo) | ✅ janela de ferramenta topmost que volta pro topo quando o jogo vem pra frente, sem injetar nada (sem borda e tela cheia otimizada do Win10/11; tela cheia exclusiva não — o dusky.log avisa) |
 
 A versão aparece nas configurações do site ("dusky Mist 1.0 · app 1.0.0 · site …") e na bandeja.
 Pra uma versão nova: mude `version` em `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` e

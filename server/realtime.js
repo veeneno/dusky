@@ -186,6 +186,8 @@ function handleClientMessage(ws, msg) {
       return handleTyping(ws, msg);
     case 'voice_speaking':
       return handleVoiceSpeaking(ws, msg);
+    case 'screen_watch':
+      return handleScreenWatch(ws, msg);
     case 'activity_set':
       return handleActivitySet(ws, msg);
     case 'status_set':
@@ -246,7 +248,14 @@ function sendVoiceSnapshot(ws, state) {
     participants.push({ userId: BOT_USER_ID, muted: bot.muted, deafened: bot.deafened, cameraOn: false, screenOn: false });
   }
 
-  send(ws, { type: 'voice_channel_state', channelId: state.channelId, resumeToken: state.resumeToken, participants, self: state.world ? { world: state.world, scene: world.getScene(state.scene).id, tv: tvStates.get(state.channelId) || world.TV_OFF, games: gamesSnapshot(state.channelId, state.scene, ws.userId), now: Date.now() } : null });
+  // quem assiste a tela de quem (igual ao Discord) — ver handleScreenWatch
+  const screenViewers = {};
+  for (const p of participants) {
+    if (p.screenOn && p.userId !== BOT_USER_ID) screenViewers[p.userId] = screenViewersOf(state.channelId, p.userId);
+  }
+  if (state.screenOn) screenViewers[ws.userId] = screenViewersOf(state.channelId, ws.userId);
+
+  send(ws, { type: 'voice_channel_state', channelId: state.channelId, resumeToken: state.resumeToken, participants, screenViewers, self: state.world ? { world: state.world, scene: world.getScene(state.scene).id, tv: tvStates.get(state.channelId) || world.TV_OFF, games: gamesSnapshot(state.channelId, state.scene, ws.userId), now: Date.now() } : null });
 }
 
 function handleVoiceResume(ws, msg) {
@@ -276,6 +285,7 @@ function handleVoiceUpdate(ws, msg) {
   if (!state || state.ws !== ws) return; // não está em call, ou é uma aba "fantasma"
   if (state.muted && !msg.muted) state.lastActiveAt = Date.now(); // desmutou: está ali
   const startedScreen = !state.screenOn && !!msg.screenOn;
+  const stoppedScreen = state.screenOn && !msg.screenOn;
   state.muted = !!msg.muted;
   state.deafened = !!msg.deafened;
   state.cameraOn = !!msg.cameraOn;
@@ -287,6 +297,57 @@ function handleVoiceUpdate(ws, msg) {
     else if (!state.screenOn && tv && tv.mode === 'screen' && tv.userId === ws.userId) setTv(state.channelId, world.TV_OFF);
   }
   broadcastToChannel(state.channelId, { type: 'voice_state_update', channelId: state.channelId, userId: ws.userId, muted: state.muted, deafened: state.deafened, cameraOn: state.cameraOn, screenOn: state.screenOn });
+  // parou de compartilhar: ninguém está mais assistindo (quem continuar com "assistir" ligado
+  // avisa de novo quando a tela voltar)
+  if (stoppedScreen) forgetScreenViewers(state.channelId, ws.userId);
+}
+
+// ------------------------------------------------------------------
+// quem está assistindo a tela de quem (igual ao Discord): cada site avisa as telas que está
+// assistindo de verdade (screen_watch), o servidor junta e manda a lista pra call inteira
+// (screen_viewers). Só em memória, só de quem está na mesma call e com a tela ligada.
+// ------------------------------------------------------------------
+const MAX_WATCHING = 32;
+
+function screenViewersOf(channelId, targetId) {
+  const t = voiceStates.get(targetId);
+  if (!t || t.channelId !== channelId || !t.screenOn) return [];
+  const out = [];
+  for (const [uid, s] of voiceStates.entries()) {
+    if (uid !== targetId && s.channelId === channelId && s.watching && s.watching.has(targetId)) out.push(uid);
+  }
+  return out;
+}
+
+function broadcastScreenViewers(channelId, targetId) {
+  sendToCall(channelId, { type: 'screen_viewers', channelId, userId: targetId, viewers: screenViewersOf(channelId, targetId) });
+}
+
+// a tela de targetId parou (ou a pessoa saiu): tira ela do "assistindo" de todo mundo da call
+function forgetScreenViewers(channelId, targetId) {
+  for (const st of voiceStates.values()) {
+    if (st.channelId === channelId && st.watching) st.watching.delete(targetId);
+  }
+  sendToCall(channelId, { type: 'screen_viewers', channelId, userId: targetId, viewers: [] });
+}
+
+function handleScreenWatch(ws, msg) {
+  const state = voiceStates.get(ws.userId);
+  if (!state || state.ws !== ws) return;
+  const target = Number(msg.userId);
+  if (!Number.isInteger(target) || target <= 0 || target === ws.userId) return;
+  const t = voiceStates.get(target);
+  if (!t || t.channelId !== state.channelId || !t.screenOn) return;
+  if (!state.watching) state.watching = new Set();
+  const watching = !!msg.watching;
+  if (watching === state.watching.has(target)) return;
+  if (watching) {
+    if (state.watching.size >= MAX_WATCHING) return;
+    state.watching.add(target);
+  } else {
+    state.watching.delete(target);
+  }
+  broadcastScreenViewers(state.channelId, target);
 }
 
 // quem está falando agora (anel verde): o site de quem fala avisa quando começa e para; aqui só
@@ -452,6 +513,9 @@ function onVoiceLeave(fn) { voiceLeaveListeners.push(fn); }
 function removeVoiceState(userId, state, except) {
   clearTimeout(state.reconnectTimer);
   voiceStates.delete(userId);
+  // quem saiu: some da lista de quem assiste; se compartilhava, a tela dele some da lista dos outros
+  if (state.watching) for (const target of state.watching) broadcastScreenViewers(state.channelId, target);
+  if (state.screenOn) forgetScreenViewers(state.channelId, userId);
   // mundinho: quem estava na TV saiu → TV desliga; call vazia → esquece a TV
   const tv = tvStates.get(state.channelId);
   if (tv) {

@@ -160,7 +160,7 @@ function renderVoicePreviews() {
       row.innerHTML = `
           <span class="channel-voice-preview-avatar">${memberAvatarInner(user)}</span>
           <span class="channel-voice-preview-name">${escapeHtml(user.username)}${isSelfUser ? ' (você)' : ''}</span>
-          <span class="channel-voice-preview-badges">${callParticipantBadges(state)}</span>
+          <span class="channel-voice-preview-badges">${state.screenOn ? '<span class="voice-live-badge" title="compartilhando a tela">ao vivo</span>' : ''}${callParticipantBadges(state)}</span>
         `;
       row.addEventListener('click', () => openViewProfile(userId, row));
       makeVoiceRowDraggable(row, userId);
