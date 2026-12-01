@@ -75,11 +75,6 @@
     border-radius: 50%; background: #111214; display: grid; place-items: center;
   }
   .avatar .badge svg { width: 70%; height: 70%; color: var(--muted); }
-  .preview {
-    font-size: calc(10px * var(--s)); font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
-    color: #111214; background: #f0b232; border-radius: calc(4px * var(--s));
-    padding: calc(2px * var(--s)) calc(6px * var(--s));
-  }
 </style>
 </head>
 <body>
@@ -120,13 +115,12 @@
     root.classList.toggle('align-right', pos.endsWith('right'));
     root.classList.toggle('align-center', pos.endsWith('center'));
 
-    if (mainFocused && cfg.hideWhenFocused && !state.preview) { hide(); return; }
+    if (mainFocused && cfg.hideWhenFocused) { hide(); return; }
 
     let users = Array.isArray(state.users) ? state.users : [];
     if (cfg.users === 'speaking') users = users.filter((u) => u.speaking);
 
-    if (state.preview) root.appendChild(el('div', 'preview', 'prévia da sobreposição'));
-    if (cfg.channelName && state.channel && (users.length || state.preview)) root.appendChild(el('div', 'channel', state.channel));
+    if (cfg.channelName && state.channel && users.length) root.appendChild(el('div', 'channel', state.channel));
 
     for (const u of users) {
       const row = el('div', 'user' + (u.speaking ? ' is-speaking' : ' is-quiet'));

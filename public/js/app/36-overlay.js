@@ -10,7 +10,7 @@
 //     (sempre / só falando / nunca), nome do canal e "esconder com o dusky em foco";
 //   - o estado que vai pro app: quem está na call, quem fala, mudo/ensurdecido, com os avatares
 //     reduzidos pra 64 px (data:, a janela da sobreposição não tem o login do site pra baixar);
-//   - a aba "sobreposição" das configurações (só no app: window.duskyDesktop.overlay) com prévia;
+//   - a aba "sobreposição" das configurações (só no app: window.duskyDesktop.overlay);
 //   - a tecla de atalho "mostrar/esconder sobreposição" (30-shortcuts.js chama overlayToggleHidden).
 //
 // Quem desenha é o app: tauri/src-tauri/src/overlay.rs (janela por cima de tudo, sem clique; no
@@ -37,12 +37,9 @@ const OVERLAY_POSITIONS = [
   ['bottom-left', 'embaixo, à esquerda'], ['bottom-center', 'embaixo, no meio'], ['bottom-right', 'embaixo, à direita'],
 ];
 const OVERLAY_AVATAR_PX = 64;
-const OVERLAY_PREVIEW_MS = 12000;
 
 let overlayPrefs = ovlLoadPrefs();
 let overlayHidden = false;          // escondida pela tecla de atalho (vale até reabrir o app)
-let overlayPreviewUntil = 0;        // prévia das configurações ligada até (Date.now())
-let overlayPreviewTimer = null;
 let overlaySendTimer = null;
 let overlayLastSent = '';           // o último estado mandado (sem os avatares), pra não repetir
 const overlayAvatarCache = new Map(); // chave -> data:image/… | 'loading' | 'fail'
@@ -126,25 +123,8 @@ function ovlCallUsers() {
   return list;
 }
 
-// prévia fora da call: eu + dois de mentira (um falando, alternando)
-function ovlPreviewUsers() {
-  const me = currentUser || { id: 0, username: 'você' };
-  const tick = Math.floor(Date.now() / 1500) % 2 === 0;
-  return [
-    { id: me.id, name: me.username || 'você', avatarUrl: me.avatar_url || null, avatarKey: ovlAvatarKey(me), color: me.accent_color || null, speaking: tick, muted: false, deafened: false, isSelf: true },
-    { id: -101, name: 'amigo falando', avatarUrl: null, avatarKey: null, color: '#3ba55c', speaking: !tick, muted: false, deafened: false, isSelf: false },
-    { id: -102, name: 'amigo mutado', avatarUrl: null, avatarKey: null, color: '#eb459e', speaking: false, muted: true, deafened: false, isSelf: false },
-  ];
-}
-
-function ovlPreviewing() {
-  return overlayPreviewUntil > Date.now();
-}
-
 function ovlBuildUpdate() {
-  const preview = ovlPreviewing();
-  let users = ovlCallUsers();
-  if (preview && !users.length) users = ovlPreviewUsers();
+  const users = ovlCallUsers();
   const avatars = {};
   const out = users.map((u) => {
     let avatar = null;
@@ -158,8 +138,8 @@ function ovlBuildUpdate() {
     }
     return { id: u.id, name: u.name, avatar, color: u.color, speaking: u.speaking, muted: u.muted, deafened: u.deafened, isSelf: u.isSelf };
   });
-  const channel = voiceChannel ? (voiceChannel.name || null) : (preview ? 'canal de voz' : null);
-  return { config: { ...overlayPrefs }, channel, users: out, avatars, preview, hidden: overlayHidden };
+  const channel = voiceChannel ? (voiceChannel.name || null) : null;
+  return { config: { ...overlayPrefs }, channel, users: out, avatars, preview: false, hidden: overlayHidden };
 }
 
 async function ovlSend(force) {
@@ -191,7 +171,7 @@ function overlayNotify() {
 // aparecem em até meio segundo. Só compara um texto curto — custa quase nada.
 if (overlayApi()) {
   setInterval(() => {
-    if (overlayPrefs.enabled && (voiceChannel || ovlPreviewing() || overlayLastSent.includes('"users":[{'))) ovlSend(false);
+    if (overlayPrefs.enabled && (voiceChannel || overlayLastSent.includes('"users":[{'))) ovlSend(false);
   }, 500);
   // o app reabriu a página (ou acabou de abrir): manda o estado inicial (desligada = fecha a janela)
   setTimeout(() => ovlSend(true), 1500);
@@ -208,19 +188,6 @@ function overlayToggleHidden() {
   }
   toast(overlayHidden ? 'sobreposição escondida' : 'sobreposição de volta');
   ovlSend(true);
-}
-
-function ovlStartPreview() {
-  overlayPreviewUntil = Date.now() + OVERLAY_PREVIEW_MS;
-  clearInterval(overlayPreviewTimer);
-  // a prévia "fala" alternando: atualiza enquanto durar
-  overlayPreviewTimer = setInterval(() => {
-    if (!ovlPreviewing()) { clearInterval(overlayPreviewTimer); overlayPreviewTimer = null; }
-    ovlSend(false);
-    ovlRenderPreviewButton();
-  }, 250);
-  ovlSend(true);
-  ovlRenderPreviewButton();
 }
 
 function ovlSetPref(key, value) {
@@ -252,13 +219,6 @@ function ovlModeText(st) {
     default:
       return '';
   }
-}
-
-function ovlRenderPreviewButton() {
-  const b = document.getElementById('overlayPreviewBtn');
-  if (!b) return;
-  const left = Math.ceil((overlayPreviewUntil - Date.now()) / 1000);
-  b.textContent = left > 0 ? `mostrando prévia… ${left}s` : 'mostrar prévia';
 }
 
 async function renderOverlaySettings() {
@@ -338,14 +298,12 @@ async function renderOverlaySettings() {
         <input type="checkbox" id="overlayHideFocused"${p.hideWhenFocused ? ' checked' : ''}>
       </label>
       <div class="settings-row">
-        <button type="button" class="btn btn-primary" id="overlayPreviewBtn">mostrar prévia</button>
         <button type="button" class="btn btn-ghost" id="overlayResetBtn">voltar ao padrão</button>
       </div>
-      <span class="field-help">a prévia mostra a sobreposição por ${OVERLAY_PREVIEW_MS / 1000} segundos, mesmo fora da call, pra você acertar o lugar e o tamanho (com o dusky em foco, ela aparece também). Pra mostrar/esconder no meio do jogo, escolha uma tecla em <a href="#" data-settings-jump="atalhos">teclas de atalho</a>.</span>
+      <span class="field-help">as mudanças valem na hora, com a call aberta. Pra mostrar/esconder no meio do jogo, escolha uma tecla em <a href="#" data-settings-jump="atalhos">teclas de atalho</a>.</span>
     </div>`;
   const mon = document.getElementById('overlayMonitor');
   if (mon) mon.value = String(monitors.some((m) => m.index === p.monitor) ? p.monitor : -1);
-  ovlRenderPreviewButton();
 }
 
 if (overlayPanel) {
@@ -355,14 +313,13 @@ if (overlayPanel) {
       ovlSetPref('enabled', t.checked);
       const body = overlayPanel.querySelector('.overlay-settings-body');
       if (body) body.hidden = !t.checked;
-      if (t.checked) ovlStartPreview();
     } else if (t.id === 'overlayMonitor') ovlSetPref('monitor', Number(t.value));
     else if (t.id === 'overlayUsers') ovlSetPref('users', t.value);
     else if (t.id === 'overlayNames') ovlSetPref('names', t.value);
     else if (t.id === 'overlayChannelName') ovlSetPref('channelName', t.checked);
     else if (t.id === 'overlayHideFocused') ovlSetPref('hideWhenFocused', t.checked);
   });
-  // controles deslizantes: valem enquanto arrasta (com a prévia aberta dá pra ver mexendo)
+  // controles deslizantes: valem enquanto arrasta (numa call dá pra ver mexendo)
   const ranges = { overlayMarginX: ['marginX', 'px'], overlayMarginY: ['marginY', 'px'], overlayScale: ['scale', '%'], overlayOpacity: ['opacity', '%'] };
   overlayPanel.addEventListener('input', (e) => {
     const r = ranges[e.target.id];
@@ -370,7 +327,6 @@ if (overlayPanel) {
     const v = Number(e.target.value);
     const label = document.getElementById(`${e.target.id}Value`);
     if (label) label.textContent = `${v}${r[1]}`;
-    if (!ovlPreviewing() && !voiceChannel) ovlStartPreview();
     ovlSetPref(r[0], v);
   });
   overlayPanel.addEventListener('click', (e) => {
@@ -378,10 +334,8 @@ if (overlayPanel) {
     if (pos) {
       ovlSetPref('position', pos.dataset.ovlPos);
       overlayPanel.querySelectorAll('[data-ovl-pos]').forEach((b) => b.classList.toggle('active', b === pos));
-      if (!ovlPreviewing() && !voiceChannel) ovlStartPreview();
       return;
     }
-    if (e.target.id === 'overlayPreviewBtn') { ovlStartPreview(); return; }
     if (e.target.id === 'overlayResetBtn') {
       overlayPrefs = { ...OVERLAY_DEFAULTS, enabled: overlayPrefs.enabled };
       ovlSavePrefs();
