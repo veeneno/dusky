@@ -2,10 +2,11 @@
 (function () {
   'use strict';
   const ua = navigator.userAgent;
-  const isLinux = /Linux/i.test(ua) && !/Android/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const isLinux = /Linux/i.test(ua) && !isAndroid;
   const os = /Windows/i.test(ua) ? 'windows' : (isLinux ? 'appimage' : null);
   const DL_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
-  const NAMES = { windows: 'Windows', appimage: 'Linux (AppImage)', deb: 'Linux (.deb)' };
+  const NAMES = { windows: 'Windows', appimage: 'Linux (AppImage)', deb: 'Linux (.deb)', android: 'Android (APK)' };
   const HINTS = { windows: 'instalador .exe · Windows 10 e 11', appimage: 'qualquer distro · se atualiza sozinho', deb: 'Ubuntu, Debian, Mint, Pop!_OS' };
   const size = (b) => (b ? `${(b / 1024 / 1024).toFixed(0)} MB` : '');
   const date = (d) => { try { return new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' }); } catch (_) { return ''; } };
@@ -100,7 +101,7 @@
   // ---------------- builds de teste ----------------
   // downloads/testes/testes.json (fora do git), escrito pelo tauri/scripts/build-testes.js. Sem ele
   // (ou sem nenhum arquivo), a seção e o link ficam escondidos.
-  const TEST_HINTS = { windows: 'instalador .exe', appimage: 'qualquer distro', deb: 'Ubuntu, Debian, Mint' };
+  const TEST_HINTS = { windows: 'instalador .exe', appimage: 'qualquer distro', deb: 'Ubuntu, Debian, Mint', android: 'celular · Android 8 ou mais novo · a call continua minimizado' };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const list = (title, items) => {
     if (!Array.isArray(items) || !items.length) return null;
@@ -114,7 +115,7 @@
 
   fetch('/downloads/testes/testes.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((t) => {
     const files = (t && t.files) || {};
-    const keys = ['windows', 'appimage', 'deb'].filter((k) => files[k] && files[k].file);
+    const keys = ['windows', 'appimage', 'deb', 'android'].filter((k) => files[k] && files[k].file);
     if (!t || !t.version || !keys.length) return;
     const body = document.getElementById('testBody');
 
@@ -133,17 +134,20 @@
 
     const grid = el('div', 'test-files');
     // o do sistema de quem está olhando primeiro
-    keys.sort((a, b) => (b === os) - (a === os));
+    const here = isAndroid ? 'android' : os;
+    keys.sort((a, b) => (b === here) - (a === here));
     for (const key of keys) {
       const f = files[key];
       const a = el('a', 'opt');
       a.href = `/downloads/testes/${encodeURIComponent(f.file)}`;
       a.appendChild(el('strong', null, NAMES[key]));
       a.appendChild(el('span', null, `${TEST_HINTS[key]} · ${size(f.size)}`));
-      a.addEventListener('click', () => showInstall(key));
+      if (key !== 'android') a.addEventListener('click', () => showInstall(key));
       grid.appendChild(a);
     }
     body.appendChild(grid);
+    // APK fora da loja: o Android pede pra liberar a instalação uma vez
+    if (keys.includes('android')) body.appendChild(el('p', 'test-title', 'no celular: abra o .apk baixado e, se o Android pedir, permita "instalar apps desconhecidos" pro navegador.'))
 
     document.getElementById('testes').hidden = false;
     document.getElementById('testLink').hidden = false;
