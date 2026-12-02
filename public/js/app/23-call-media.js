@@ -420,6 +420,7 @@ async function joinVoiceCall(ch) {
 
   voiceChannel = ch;
   if (window.duskyDesktop && window.duskyDesktop.setBusy) window.duskyDesktop.setBusy(true);
+  if (typeof androidCallSync === 'function') androidCallSync(); // app de Android: segura a call minimizado (38-android.js)
   updateNoiseSuppressionStatus();
   refreshVoiceSettings();
   updateSelfMonitor();
@@ -514,6 +515,7 @@ function leaveVoiceCall(opts = {}) {
   const leftChannel = voiceChannel;
   voiceChannel = null;
   if (window.duskyDesktop && window.duskyDesktop.setBusy) window.duskyDesktop.setBusy(false);
+  if (typeof androidCallSync === 'function') androidCallSync(); // app de Android: some com a notificação de call
   micRebuildId++;
   refreshVoiceSettings();
   updateNoiseSuppressionStatus();

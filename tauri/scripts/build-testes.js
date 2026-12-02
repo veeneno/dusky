@@ -138,7 +138,10 @@ function publish(built) {
     say(`${kind}: ${name} (${(files[kind].size / 1024 / 1024).toFixed(0)} MB)`);
   }
   // publicou só um sistema: o outro continua se for da mesma build
-  const keep = previous && previous.version === VERSION ? previous.files || {} : {};
+  const keep = previous && previous.version === VERSION ? { ...(previous.files || {}) } : {};
+  // o APK do Android (android/publicar-testes.js) tem versão própria: continua até sair outro
+  const apk = previous && previous.files && previous.files.android;
+  if (apk && fs.existsSync(path.join(OUT, apk.file))) keep.android = apk;
   const manifest = {
     version: VERSION,
     branch: BRANCH,

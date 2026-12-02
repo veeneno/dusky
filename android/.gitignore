@@ -1,0 +1,8 @@
+# android/: o que o build gera e a chave de assinatura ficam fora do git
+.gradle/
+build/
+app/build/
+local.properties
+keystore.properties
+*.jks
+*.keystore
